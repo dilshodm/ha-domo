@@ -13,7 +13,8 @@ import string
 import time
 import uuid
 from collections.abc import Callable
-from typing import Any
+from datetime import date
+from typing import Any, NamedTuple
 
 import aiohttp
 
@@ -319,3 +320,48 @@ def latest_day(usage: list[dict[str, Any]]) -> dict[str, Any] | None:
     """Most recent day that has a usage value."""
     days = [d for d in usage if d.get("usage") is not None and d.get("date")]
     return max(days, key=lambda d: d["date"]) if days else None
+
+
+class DayReading(NamedTuple):
+    """Meter reading DOMO gives for `day`, and its own usage figure for it."""
+
+    day: date
+    reading: float
+    usage: float
+
+
+def daily_readings(usage: list[dict[str, Any]]) -> list[DayReading]:
+    """Known meter readings, oldest first. Days without a reading are left out.
+
+    The dates are DOMO's own. Hududgaz's site shows the same readings a day earlier.
+    """
+    by_day = {
+        date.fromisoformat(d["date"][:10]): d
+        for d in usage
+        if d.get("date") and d.get("usage_so_far") is not None
+    }
+    return [
+        DayReading(day, float(d["usage_so_far"]), float(d.get("usage") or 0))
+        for day, d in sorted(by_day.items())
+    ]
+
+
+def running_totals(
+    readings: list[DayReading], previous: tuple[float, float] | None = None
+) -> list[float]:
+    """Consumption total after each reading, from the difference between readings.
+
+    `previous` is the `(reading, total)` to continue from. Without it, or when the
+    reading goes down (a new meter), there is no difference to take, so DOMO's own
+    usage for that day is added instead.
+    """
+    last_reading, total = previous or (None, 0.0)
+    totals = []
+    for item in readings:
+        if last_reading is None or item.reading < last_reading:
+            total += item.usage
+        else:
+            total += item.reading - last_reading
+        last_reading = item.reading
+        totals.append(total)
+    return totals

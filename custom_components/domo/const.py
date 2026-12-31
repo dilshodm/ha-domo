@@ -60,6 +60,9 @@ METERS: dict[str, tuple[str, SensorDeviceClass]] = {
 # Services whose `{service}/DailyUsageStats` endpoint returns data.
 DAILY_USAGE_SERVICES = ("natural_gas", "electricity")
 
+# Of those, the ones whose daily readings are imported as long-term statistics.
+DAILY_STATISTICS_SERVICES = ("natural_gas",)
+
 
 def service_name(service: str, language: str) -> str:
     names = SERVICE_NAMES.get(service)

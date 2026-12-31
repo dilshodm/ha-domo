@@ -3,6 +3,7 @@
   "name": "DOMO",
   "codeowners": ["@dilshodm"],
   "config_flow": true,
+  "dependencies": ["recorder"],
   "documentation": "https://github.com/dilshodm/ha-domo",
   "integration_type": "service",
   "iot_class": "cloud_polling",

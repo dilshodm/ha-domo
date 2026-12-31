@@ -49,6 +49,10 @@ Har bir hisob raqami xizmat nomi va hisob raqami bilan nomlangan qurilmaga aylan
 | Oxirgi kun isteʼmoli / hisoblangan | gaz, elektr | DOMO kunlik statistikasidagi oxirgi kun; `date` atributi |
 | Yangilangan | hammasi | diagnostika: DOMO hisobni oxirgi marta qachon sinxronlagani |
 
+### Gazning kunlik statistikasi
+
+DOMO gaz koʻrsatkichlarini kechikib, baʼzan bir necha kunlikni birdaniga eʼlon qiladi, shuning uchun «Hisoblagich koʻrsatkichi» sensorining kunlik grafigida ularning hammasi kelgan kuniga yoziladi. Shu sababli integratsiya uzoq muddatli `domo:natural_gas_<hisob raqami>_daily` statistikasini ham import qiladi: ketma-ket kunlik koʻrsatkichlar farqi DOMO’dagi koʻrsatkich sanasiga yoziladi (Hududgaz saytida u bir kun oldin koʻrsatiladi). Uni «Statistika grafigi» kartasiga (turi «Oʻzgarish», davri «Kun») yoki «Energiya» paneliga qoʻshish mumkin. Birinchi import oʻtgan va joriy oyni qamrab oladi.
+
 Kirishning oʻzi ham qurilma sifatida koʻrinadi (**DOMO +998…**), unda **Maʼlumotlarni yangilash** tugmasi bor. U soʻrovni darhol ishga tushiradi: DOMO’dan barcha hisoblarni yetkazib beruvchilar bilan qayta sinxronlashni soʻraydi (ilovadagi pastga tortib yangilash kabi) va natijani oladi. Muvaffaqiyatli yangilashdan keyin tugmani bir daqiqadan soʻng yana bosish mumkin.
 
 ### Yangi hisoblar

@@ -2,33 +2,49 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import date, timedelta
 import logging
 import math
 import time
 from typing import Any
 
+from homeassistant.components.recorder import get_instance
+from homeassistant.components.recorder.models import (
+    StatisticData,
+    StatisticMeanType,
+    StatisticMetaData,
+)
+from homeassistant.components.recorder.statistics import (
+    async_add_external_statistics,
+    statistics_during_period,
+)
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
-from homeassistant.util import dt as dt_util
+from homeassistant.util import dt as dt_util, slugify
+from homeassistant.util.unit_conversion import VolumeConverter
 
 from .api import (
     DomoAuthError,
     DomoClient,
     DomoError,
+    daily_readings,
     home_label,
     iter_accounts,
     latest_day,
+    running_totals,
 )
 from .const import (
     CONF_SCAN_INTERVAL,
+    DAILY_STATISTICS_SERVICES,
     DAILY_USAGE_SERVICES,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    METERS,
     PULL_COOLDOWN,
     RETRY_AFTER,
+    service_name,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -86,13 +102,16 @@ class DomoCoordinator(DataUpdateCoordinator[DomoData]):
                     account=account,
                     analytics=home[service].get("analytics"),
                 )
-            today = dt_util.now()
+            today = dt_util.now().date()
             previous = self.data or {}
             for acc in data.values():
                 if acc.service not in DAILY_USAGE_SERVICES:
                     continue
                 try:
-                    acc.last_day = await self._last_day(acc, today.year, today.month)
+                    usage = await self._recent_usage(acc, today)
+                    acc.last_day = latest_day(usage)
+                    if acc.service in DAILY_STATISTICS_SERVICES:
+                        await self._import_daily_statistics(acc, usage)
                 except DomoAuthError:
                     raise
                 except DomoError as err:
@@ -145,13 +164,61 @@ class DomoCoordinator(DataUpdateCoordinator[DomoData]):
                     "DOMO refresh of %s %s failed: %s", acc.service, acc.account["id"], err
                 )
 
-    async def _last_day(self, acc: DomoAccount, year: int, month: int) -> dict[str, Any] | None:
-        usage = await self.client.daily_usage(acc.service, acc.account["id"], year, month)
-        day = latest_day(usage)
-        if day is None:
-            # Early in the month the current month can still be empty.
-            prev_year, prev_month = (year - 1, 12) if month == 1 else (year, month - 1)
-            day = latest_day(
-                await self.client.daily_usage(acc.service, acc.account["id"], prev_year, prev_month)
+    async def _recent_usage(self, acc: DomoAccount, today: date) -> list[dict[str, Any]]:
+        """Daily usage of the previous and the current month.
+
+        Early in the month the current one can still be empty, and DOMO can publish
+        or correct a day late.
+        """
+        last_month = today.replace(day=1) - timedelta(days=1)
+        usage: list[dict[str, Any]] = []
+        for month in (last_month, today):
+            usage += await self.client.daily_usage(
+                acc.service, acc.account["id"], month.year, month.month
             )
-        return day
+        return usage
+
+    async def _import_daily_statistics(
+        self, acc: DomoAccount, usage: list[dict[str, Any]]
+    ) -> None:
+        """Store each day's consumption on the day it belongs to.
+
+        The meter reading sensor can't do that: DOMO publishes readings late, and
+        sometimes several days at once, which then all count on the day they arrive.
+        """
+        unit, _ = METERS[acc.service]
+        readings = daily_readings(usage)
+        if not readings:
+            return
+        number = acc.account.get("account_number") or acc.account["id"]
+        statistic_id = f"{DOMAIN}:{slugify(f'{acc.service}_{number}_daily')}"
+        stored = await get_instance(self.hass).async_add_executor_job(
+            statistics_during_period,
+            self.hass,
+            dt_util.utc_from_timestamp(0),
+            dt_util.start_of_local_day(readings[0].day),
+            {statistic_id},
+            "hour",
+            None,
+            {"state", "sum"},
+        )
+        rows = stored.get(statistic_id)
+        previous = (rows[-1]["state"], rows[-1]["sum"]) if rows else None
+        async_add_external_statistics(
+            self.hass,
+            StatisticMetaData(
+                mean_type=StatisticMeanType.NONE,
+                has_sum=True,
+                name=f"{service_name(acc.service, self.language)} {number}",
+                source=DOMAIN,
+                statistic_id=statistic_id,
+                unit_class=VolumeConverter.UNIT_CLASS,
+                unit_of_measurement=unit,
+            ),
+            [
+                StatisticData(
+                    start=dt_util.start_of_local_day(item.day), state=item.reading, sum=total
+                )
+                for item, total in zip(readings, running_totals(readings, previous), strict=True)
+            ],
+        )
