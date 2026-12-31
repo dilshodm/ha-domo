@@ -272,3 +272,48 @@ async def test_refresh_account_is_not_retried():
 def test_home_label_flat_word_follows_language():
     assert api.home_label(HOMES[0], "uz") == "Navoiy 7, xonadon 98"
     assert api.home_label(HOMES[0], "en") == "Navoiy 7, apt. 98"
+
+
+def day(date, reading, usage):
+    return {"date": date, "usage": usage, "usage_so_far": reading}
+
+
+# DOMO's answer for 2026-12-20 ... 30, newest first; the 21st had no reading.
+DECEMBER = [
+    day("2026-12-30", 15328.0, 69.0),
+    day("2026-12-29", 15259.0, 75.0),
+    day("2026-12-28", 15184.0, 20.0),
+    day("2026-12-22", 15057.0, 33.0),
+    day("2026-12-21", None, None),
+    day("2026-12-20", 15024.0, 6.0),
+]
+
+
+def test_daily_readings_keep_domo_dates_and_skip_missing_days():
+    found = [(r.day.isoformat(), r.reading) for r in api.daily_readings(DECEMBER)]
+    assert found == [
+        ("2026-12-20", 15024.0),
+        ("2026-12-22", 15057.0),
+        ("2026-12-28", 15184.0),
+        ("2026-12-29", 15259.0),
+        ("2026-12-30", 15328.0),
+    ]
+    assert api.daily_readings([]) == []
+
+
+def test_running_totals_split_days_published_together():
+    totals = api.running_totals(api.daily_readings(DECEMBER))
+    assert totals == [6.0, 39.0, 166.0, 241.0, 310.0]
+    assert totals[-1] - totals[-2] == 69.0
+    assert totals[-2] - totals[-3] == 75.0
+
+
+def test_running_totals_continue_from_a_stored_day():
+    readings = api.daily_readings(DECEMBER)
+    full = api.running_totals(readings)
+    assert api.running_totals(readings[2:], (readings[1].reading, full[1])) == full[2:]
+
+
+def test_running_totals_survive_a_meter_replacement():
+    readings = api.daily_readings([day("2026-12-30", 5.0, 5.0), day("2026-12-29", 15259.0, 75.0)])
+    assert api.running_totals(readings, (15184.0, 100.0)) == [175.0, 180.0]

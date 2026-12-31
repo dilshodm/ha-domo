@@ -49,6 +49,10 @@ Each utility account becomes a device named after the service and the account nu
 | Last day usage / charge | gas, electricity | most recent day from DOMO's daily stats; `date` attribute |
 | Updated | all | diagnostic: when DOMO last synced the account |
 
+### Daily gas statistics
+
+DOMO publishes gas readings late, and sometimes several days at once, so a daily graph of the Meter reading sensor shows them all on the day they arrived. The integration therefore also imports a long-term statistic, `domo:natural_gas_<account number>_daily`: the difference between consecutive daily readings, stored on DOMO's date for the reading (Hududgaz's site shows it a day earlier). Use it in a Statistics graph card (stat type "Change", period "Day") or in the Energy dashboard. The first import covers the previous and the current month.
+
 The login itself is a device too (**DOMO +998…**) with a **Refresh data** button. Pressing it runs a poll right away: it asks DOMO to re-sync every account with its provider (like pull-to-refresh in the app) and then fetches the result. After a successful refresh, the button can be pressed again after one minute.
 
 ### New accounts
